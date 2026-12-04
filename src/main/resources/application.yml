@@ -1,0 +1,386 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+spring:
+  application:
+    name: feedline
+
+  lifecycle:
+    # Bounded window for in-flight poll/outbox work during graceful shutdown.
+    timeout-per-shutdown-phase: 30s
+
+  task:
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: 30s
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/feedline
+    username: feedline
+    password: feedline
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      # Bounded pool for constrained hosts; override with DB_POOL_MAX_SIZE.
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:30000}
+      idle-timeout: ${DB_IDLE_TIMEOUT_MS:600000}
+      max-lifetime: ${DB_MAX_LIFETIME_MS:1800000}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: ${feed.outbox.send-timeout-ms:5000}
+        request.timeout.ms: 2000
+        retries: 10
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db,pollCycleHeartbeat
+  health:
+    sources:
+      enabled: false
+
+server:
+  # Let in-flight web requests finish; the poller/relay have their own bounded
+  # shutdown hooks in addition to this.
+  shutdown: graceful
+
+feed:
+  # Project URL for User-Agent header: Feedline/0.1 (+<feedline.user-agent-url>)
+  user-agent-url: https://github.com/kopekijay11-hub/feedline
+
+  # Connect and read timeouts
+  connect-timeout: 5s
+  read-timeout: 15s
+
+  # Maximum response body size (5 MB default)
+  max-body-bytes: 5242880
+
+  # Minimum interval between requests to the same origin (default 1000 ms)
+  per-host-interval: 1000ms
+
+  # Maximum retries for network errors and HTTP 5xx (default 3)
+  max-retries: 3
+
+  # Maximum redirects to follow (default 3)
+  max-redirects: 3
+
+  # SSRF guard: loopback targets are blocked by default. Local stub-server tests
+  # override this explicitly; production must leave it false.
+  ssrf-allow-loopback: false
+
+  # Set false for workers/tests that invoke poller.pollOnce() directly; readiness
+  # will not wait for a scheduled heartbeat in that mode.
+  scheduling-enabled: true
+
+  # How long to retain per-item ingest skip records.
+  skip-retention: 30d
+
+  # Fixed delay between polling cycles. The cycle keeps this cadence; each
+  # source is only fetched when its own interval has elapsed (see cadence).
+  poll-delay: "60000"
+  content-freshness-threshold: 7d
+
+  # Per-class polling cadence. A source is due when
+  # now - lastAttempt >= its interval; not-due sources are skipped without
+  # a fetch or a health change. Precedence: fast-sources and the release
+  # calendar officials keep the trading interval; an explicit cadence class
+  # wins next; the category mapping is the fallback.
+  cadence:
+    # Trading + Official Releases categories.
+    trading: 60s
+    # World, Canada, United States, Europe, Asia-Pacific, Technology, Company News.
+    general: 300s
+    # cadence-class values.
+    daily: 3600s
+    low-frequency-official: 3600s
+    # The seven release-calendar officials stay at the trading interval: a rate
+    # decision must be caught within a minute, and their feeds are tiny.
+    release-calendar-official: 60s
+    # Live trading wires whose class declaration does not reflect their publish
+    # rate; they keep the trading interval regardless of class.
+    fast-sources:
+      - ForexLive
+      - Benzinga
+
+  outbox:
+    # Relay scheduling and claim bounds. batch-size is clamped to 1..1000,
+    # max-attempts to 1..100, initial/max backoff to 1ms..1h, and send-timeout
+    # to 1ms..60s; out-of-range values are clamped at binding time.
+    enabled: true
+    topic: feedline.items.ingested
+    poll-delay: 2000
+    batch-size: 50
+    max-attempts: 5
+    initial-backoff-ms: 1000
+    max-backoff-ms: 60000
+    send-timeout-ms: 5000
+    cleanup:
+      enabled: true
+      published-retention: 7d
+      batch-size: 500
+      cron: "0 0 * * * *"
+
+  retention:
+    enabled: true
+    item-retention: 90d
+    batch-size: 500
+    cron: "0 30 3 * * *"
+
+  admin:
+    enabled: true
+    api-key: ${FEED_ADMIN_API_KEY}
+    header-name: X-Admin-Token
+
+  poller:
+    lease-duration: 2m
+    worker-id: ""
+    # Exponential source backoff: 30s, 60s, 120s, ... capped at 1h. An upstream
+    # Retry-After (bounded to 1h) is honoured when larger.
+    backoff-base: 30s
+    max-backoff: 1h
+    # Upper bound on waiting for an in-flight poll cycle during graceful shutdown.
+    shutdown-timeout: 10s
+
+  robots:
+    cache-max-entries: 256
+    cache-ttl: 1h
+
+  normalizer:
+    title-max-length: 1000
+    summary-max-length: 4000
+    link-max-length: 1024
+    guid-max-length: 512
+
+  cluster:
+    enabled: true
+    window-hours: 48
+    title-threshold: 0.60
+    wire-threshold: 0.40
+    pass-delay-ms: 300000
+
+  cluster-bank:
+    enabled: true
+    interval-ms: 300000
+
+  items:
+    # Items query defaults. default-page-size is clamped to 1..max-page-size;
+    # max-page-size is clamped to >=1; search-language falls back to "english".
+    default-page-size: ${FEED_ITEMS_DEFAULT_PAGE_SIZE:20}
+    max-page-size: ${FEED_ITEMS_MAX_PAGE_SIZE:100}
+    search-language: ${FEED_ITEMS_SEARCH_LANGUAGE:english}
+
+  # Feed sources
+  sources:
+    - name: BBC News World
+      url: https://feeds.bbci.co.uk/news/world/rss.xml
+      enabled: true
+    - name: The Verge
+      url: https://www.theverge.com/rss/index.xml
+      enabled: true
+    - name: Yahoo News Top Stories
+      url: https://news.yahoo.com/rss/topstories
+      enabled: true
+    - name: Bloomberg Markets
+      url: https://feeds.bloomberg.com/markets/news.rss
+      enabled: true
+    - name: Investing.com News
+      url: https://www.investing.com/rss/news.rss
+      enabled: true
+    - name: FXStreet News
+      url: https://www.fxstreet.com/rss
+      enabled: true
+    - name: Federal Reserve Press Releases
+      url: https://www.federalreserve.gov/feeds/press_all.xml
+      enabled: true
+    - name: Bank of Canada Press Releases
+      url: https://www.bankofcanada.ca/content_type/press-releases/feed/
+      enabled: true
+    - name: CNBC Top News
+      url: https://www.cnbc.com/id/100003114/device/rss/rss.html
+      enabled: true
+    - name: AP via Flipboard
+      url: https://flipboard.com/@AssociatedPress.rss
+      enabled: true
+    - name: Al Jazeera English
+      url: https://www.aljazeera.com/xml/rss/all.xml
+      enabled: true
+    - name: The Guardian
+      url: https://www.theguardian.com/world/rss
+      enabled: true
+    - name: New York Times
+      url: https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml
+      enabled: true
+    - name: Washington Post
+      url: https://feeds.washingtonpost.com/rss/world
+      enabled: true
+    - name: NPR
+      url: https://feeds.npr.org/1001/rss.xml
+      enabled: true
+    - name: France 24 English
+      url: https://www.france24.com/en/rss
+      enabled: true
+    - name: DW English
+      url: https://rss.dw.com/rdf/rss-en-all
+      enabled: true
+    - name: ABC Australia
+      url: https://www.abc.net.au/news/feed/51120/rss.xml
+      enabled: true
+    - name: Euronews
+      url: https://www.euronews.com/rss?format=xml
+      enabled: true
+    - name: Sky News
+      url: https://feeds.skynews.com/feeds/rss/home.xml
+      enabled: true
+    - name: The Globe and Mail
+      url: https://www.theglobeandmail.com/arc/outboundfeeds/rss/category/canada/
+      enabled: true
+    - name: CTV News
+      url: https://www.ctvnews.ca/arc/outboundfeeds/rss/?outputType=xml
+      enabled: true
+    - name: Global News
+      url: https://globalnews.ca/feed/
+      enabled: true
+    - name: Radio-Canada
+      url: https://ici.radio-canada.ca/info/rss/info
+      enabled: true
+    - name: Le Monde English
+      url: https://www.lemonde.fr/en/rss/une.xml
+      enabled: true
+    - name: Der Spiegel English
+      url: https://www.spiegel.de/international/index.rss
+      enabled: true
+    - name: Tagesschau
+      url: https://www.tagesschau.de/xml/rss2
+      enabled: true
+    - name: ANSA
+      url: https://www.ansa.it/sito/ansait_rss.xml
+      enabled: true
+    - name: The Hindu
+      url: https://www.thehindu.com/news/feeder/default.rss
+      enabled: true
+    - name: Times of India
+      url: https://timesofindia.indiatimes.com/rssfeedstopstories.cms
+      enabled: true
+    - name: South China Morning Post
+      url: https://www.scmp.com/rss/feed
+      enabled: true
+    - name: The Straits Times
+      url: https://www.straitstimes.com/news/world/rss.xml
+      enabled: true
+    - name: Yonhap
+      url: https://en.yna.co.kr/RSS/news.xml
+      enabled: true
+    - name: Anadolu Agency
+      url: https://www.aa.com.tr/en/rss/default?cat=live
+      enabled: true
+    - name: Africanews
+      url: https://www.africanews.com/feed/
+      enabled: true
+    - name: RTÉ News
+      url: https://www.rte.ie/news/rss/news-headlines.xml
+      enabled: true
+    - name: Sydney Morning Herald
+      url: https://www.smh.com.au/rss/feed.xml
+      enabled: true
+    - name: Los Angeles Times
+      url: https://www.latimes.com/rss2.0.xml
+      enabled: true
+    - name: The Independent
+      url: https://www.independent.co.uk/rss
+      enabled: true
+    - name: Amazon News
+      url: https://www.aboutamazon.com/rss/feed.rss
+      enabled: true
+    - name: ECB Press Releases
+      url: https://www.ecb.europa.eu/rss/press.html
+      enabled: true
+      cadence-class: daily
+      tags: [EUR, FX]
+    - name: Bank of England News
+      url: https://www.bankofengland.co.uk/rss/news
+      enabled: true
+      cadence-class: daily
+      tags: [GBP, FX]
+    - name: Bank of Japan News
+      url: https://www.boj.or.jp/en/rss/whatsnew.xml
+      enabled: true
+      cadence-class: daily
+      tags: [JPY, FX]
+    - name: SNB News
+      url: https://www.snb.ch/public/rss/en/news
+      enabled: true
+      cadence-class: daily
+      tags: [CHF, FX]
+    - name: ForexLive
+      url: https://forexlive.com/feed
+      enabled: true
+      cadence-class: daily
+      tags: [FX]
+    - name: MarketPulse
+      url: http://feeds.feedburner.com/oandamarketpulsefx
+      enabled: true
+      cadence-class: daily
+      tags: [FX]
+    - name: RBA Media Releases
+      url: https://www.rba.gov.au/rss/rss-cb-media-releases.xml
+      enabled: true
+      cadence-class: low-frequency-official
+      tags: [AUD, FX]
+    - name: Benzinga
+      url: https://www.benzinga.com/feed
+      enabled: true
+      cadence-class: daily
+      tags: [USD]
+    - name: Statistics Canada Prices/CPI
+      url: https://www150.statcan.gc.ca/n1/rss/dai-quo/18-eng.atom
+      enabled: true
+      cadence-class: daily
+      tags: [CAD]
+    - name: Statistics Canada Labour
+      url: https://www150.statcan.gc.ca/n1/rss/dai-quo/14-eng.atom
+      enabled: true
+      cadence-class: daily
+      tags: [CAD]
+    - name: Statistics Canada Economic Accounts
+      url: https://www150.statcan.gc.ca/n1/rss/dai-quo/36-eng.atom
+      enabled: true
+      cadence-class: daily
+      tags: [CAD]
+
+logging:
+  level:
+    ca.feedline: DEBUG
+    org.springframework.jdbc: WARN
+    org.flywaydb: WARN

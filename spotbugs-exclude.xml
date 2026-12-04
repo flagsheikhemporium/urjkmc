@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2: Spring @ConfigurationProperties objects are mutable
+       bind targets managed by the framework; defensive copies would break binding semantics. -->
+  <Match>
+    <Class name="ca.feedline.config.FeedProperties"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2: health view records expose Spring-managed immutable-by-convention views. -->
+  <Match>
+    <Class name="ca.feedline.health.SourcesHealth"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2: JPA entity associations are intentionally exposed as
+       managed references for ORM navigation and persistence; copying would break entity semantics. -->
+  <Match>
+    <Class name="ca.feedline.domain.Item"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: constructor-held Spring/service collaborators are injected dependencies,
+       not defensively-copied value objects. -->
+  <Match>
+    <Class name="ca.feedline.service.FeedFetcher"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.FeedPollerService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: constructor-held Spring/service collaborators are injected dependencies. -->
+  <Match>
+    <Class name="ca.feedline.config.SourceRegistryInitializer"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.health.SourceHealthService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.ItemQueryService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.ItemIngestService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.OutboxRelayService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.IngestSkipRecorder"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: injected Spring collaborators. -->
+  <Match>
+    <Class name="ca.feedline.service.CategoryFeedService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP / EI_EXPOSE_REP2: category feed view records expose immutable-by-copy lists. -->
+  <Match>
+    <Class name="ca.feedline.service.CategoryFeedService$CategoryFeed"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: health collaborators are injected Spring services. -->
+  <Match>
+    <Class name="ca.feedline.health.PollCycleHeartbeatIndicator"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.health.SourcesHealthIndicator"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.health.SourcesHealthController"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.health.SourceHealthService"/>
+    <Method name="setMetrics"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: RobotsRules is an internal immutable-by-convention holder constructed
+       from a freshly parsed list within the parser; no external mutable ownership is exposed. -->
+  <Match>
+    <Class name="ca.feedline.service.RobotsTxtParser$RobotsRules"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- REC_CATCH_EXCEPTION: deliberate broad catches at fetch/parse/network boundaries to
+       convert failures into controlled retry/skip behavior and keep polling resilient. -->
+
+  <Match>
+    <Class name="ca.feedline.config.SourceRegistryInitializer"/>
+    <Method name="run"/>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.FeedFetcher"/>
+    <Method name="fetchWithRetry"/>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.FeedPollerService"/>
+    <Or>
+      <Method name="extractNameFromUrl"/>
+      <Method name="parse"/>
+    </Or>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+
+  <!-- REC_CATCH_EXCEPTION: pollSingleSource converts any failure into recorded per-source health state. -->
+  <Match>
+    <Class name="ca.feedline.service.FeedPollerService"/>
+    <Method name="pollSingleSource"/>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.FeedPollerService"/>
+    <Method name="pollSingleSource"/>
+    <Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.service.RobotsTxtParser"/>
+    <Method name="fetchRules"/>
+    <Bug pattern="REC_CATCH_EXCEPTION"/>
+  </Match>
+
+  <!-- DTOs are Spring-managed view objects; defensive copies unnecessary. -->
+  <Match>
+    <Class name="ca.feedline.dto.ClusterDetailDto"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+  <Match>
+    <Class name="ca.feedline.dto.ClusterSummaryDto"/>
+    <Or>
+      <Bug pattern="EI_EXPOSE_REP"/>
+      <Bug pattern="EI_EXPOSE_REP2"/>
+    </Or>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: optional injected collaborator setter. -->
+  <Match>
+    <Class name="ca.feedline.service.ItemQueryService"/>
+    <Method name="setStoryClusterMemberRepository"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: constructor-held Spring collaborators are injected dependencies. -->
+  <Match>
+    <Class name="ca.feedline.service.StoryClusterService"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+
+  <!-- EI_EXPOSE_REP2: constructor-held Spring collaborator. -->
+  <Match>
+    <Class name="ca.feedline.web.ItemsController"/>
+    <Method name="&lt;init&gt;"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+</FindBugsFilter>
